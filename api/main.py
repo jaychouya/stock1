@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 """
 API接口主文件
 使用FastAPI创建系统API接口
 """
 
-from fastapi import FastAPI, HTTPException, Depends
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from datetime import datetime
-import json
 import os
 import sys
+import logging
 
 # 添加项目根目录到路径
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -21,7 +22,10 @@ from agents.technical_agent import TechnicalAnalysisAgent
 from agents.risk_agent import RiskControllerAgent
 from agents.trade_agent import TradeExecutorAgent
 from agents.strategy_agent import StrategyOptimizerAgent
+from api.dingtalk_router import DingTalkCommandHandler
 from data.storage import DataStorage
+from fastapi import Request
+from fastapi.responses import JSONResponse
 
 # 创建FastAPI应用
 app = FastAPI(
@@ -29,6 +33,13 @@ app = FastAPI(
     description="多Agent炒股系统的API接口",
     version="1.0.0"
 )
+
+logger = logging.getLogger("stock_api")
+if not logger.handlers:
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+    )
 
 # 配置CORS
 app.add_middleware(
@@ -46,6 +57,19 @@ technical_agent = TechnicalAnalysisAgent()
 risk_agent = RiskControllerAgent()
 trade_agent = TradeExecutorAgent()
 strategy_agent = StrategyOptimizerAgent()
+dingtalk_handler = DingTalkCommandHandler(
+    data_agent=data_agent,
+    technical_agent=technical_agent,
+    trade_agent=trade_agent,
+)
+
+
+@app.middleware("http")
+async def log_requests(request: Request, call_next):
+    logger.info("API请求: %s %s", request.method, request.url.path)
+    response = await call_next(request)
+    logger.info("API响应: %s %s -> %s", request.method, request.url.path, response.status_code)
+    return response
 
 # 数据模型
 class Order(BaseModel):
@@ -322,6 +346,31 @@ async def health_check():
         }
     }
 
+
+# ===================== 钉钉机器人消息接收接口（直接粘贴）=====================
+
+
+@app.post("/dingtalk")
+async def dingtalk_message(request: Request):
+    data = await request.json()
+    logger.info("收到钉钉消息: %s", data)
+    result = dingtalk_handler.handle(data)
+    logger.info("钉钉消息处理完成: sent=%s webhook=%s message=%s",
+                result["sent"], result["webhook_used"], result["message"])
+
+    if result["sent"]:
+        return {
+            "status": 200,
+            "message": result["content"],
+            "webhook_used": result["webhook_used"],
+        }
+
+    # 兜底直接返回消息体，兼容不走 webhook 的接入方式。
+    return JSONResponse(content={"msgtype": "text", "text": {"content": result["content"]}})
+
+
+# ======================================================================
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8001)
+    port = int(os.getenv("PORT", "8000"))
+    uvicorn.run(app, host="0.0.0.0", port=port)

@@ -45,7 +45,7 @@ load_dingtalk_config() {
     fi
 
     # 检查是否启用钉钉
-    if grep -q '"enabled": true' "$config_file" 2>/dev/null; then
+    if grep -Eq '"enabled"[[:space:]]*:[[:space:]]*true|"enable"[[:space:]]*:[[:space:]]*true' "$config_file" 2>/dev/null; then
         log "钉钉通知已启用"
         return 0
     else
@@ -79,6 +79,66 @@ except Exception as e:
     fi
 }
 
+# 启动API服务
+start_api_service() {
+    log "启动API服务..."
+
+    local api_log="$LOG_DIR/api.log"
+    local api_pid_file="$LOG_DIR/api.pid"
+
+    nohup python3 -m api.main > "$api_log" 2>&1 &
+    local pid=$!
+
+    echo "$pid" > "$api_pid_file"
+    log "API服务已启动 (PID: $pid, Port: 8000)"
+
+    sleep 3
+
+    if kill -0 "$pid" 2>/dev/null; then
+        log "API服务运行正常"
+        return 0
+    else
+        log_error "API服务启动失败，请查看日志: $api_log"
+        return 1
+    fi
+}
+
+# 停止API服务
+stop_api_service() {
+    log "停止API服务..."
+
+    local api_pid_file="$LOG_DIR/api.pid"
+
+    if [[ -f "$api_pid_file" ]]; then
+        local pid=$(cat "$api_pid_file")
+
+        if kill -0 "$pid" 2>/dev/null; then
+            kill "$pid"
+            log "已发送停止信号给API服务 (PID: $pid)"
+
+            for i in {1..10}; do
+                if ! kill -0 "$pid" 2>/dev/null; then
+                    log "API服务已停止"
+                    rm -f "$api_pid_file"
+                    return 0
+                fi
+                sleep 1
+            done
+
+            log_error "API服务未在10秒内停止，尝试强制停止"
+            kill -9 "$pid" 2>/dev/null
+            rm -f "$api_pid_file"
+        else
+            log "API服务未在运行"
+            rm -f "$api_pid_file"
+        fi
+    else
+        log "API服务 PID文件不存在，可能未在运行"
+    fi
+
+    return 0
+}
+
 # 启动监控Agent
 start_monitor_agent() {
     log "启动监控Agent..."
@@ -97,7 +157,7 @@ start_monitor_agent() {
     fi
 
     # 启动监控Agent
-    nohup python3 "$monitor_script" --config "$config_file" --start --daemon > "$LOG_DIR/monitor.log" 2>&1 &
+    nohup python3 "$monitor_script" --start --daemon > "$LOG_DIR/monitor.log" 2>&1 &
     local pid=$!
 
     echo "$pid" > "$LOG_DIR/monitor.pid"
@@ -246,6 +306,19 @@ start_other_agents() {
 check_system_status() {
     log "检查系统状态..."
 
+    # 检查API服务
+    local api_pid_file="$LOG_DIR/api.pid"
+    if [[ -f "$api_pid_file" ]]; then
+        local pid=$(cat "$api_pid_file")
+        if kill -0 "$pid" 2>/dev/null; then
+            log "✓ API服务: 运行中 (PID: $pid, Port: 8000)"
+        else
+            log "✗ API服务: 未运行"
+        fi
+    else
+        log "✗ API服务: 未运行"
+    fi
+
     # 检查监控Agent
     local pid_file="$LOG_DIR/monitor.pid"
 
@@ -296,6 +369,7 @@ main() {
         start)
             log "启动多Agent炒股系统..."
             check_dependencies
+            start_api_service
             send_start_notification
             start_monitor_agent
             start_other_agents
@@ -306,13 +380,16 @@ main() {
             log "停止多Agent炒股系统..."
             stop_other_agents
             stop_monitor_agent
+            stop_api_service
             log "系统停止完成"
             ;;
         restart)
             log "重启多Agent炒股系统..."
             stop_other_agents
             stop_monitor_agent
+            stop_api_service
             sleep 2
+            start_api_service
             send_start_notification
             start_monitor_agent
             start_other_agents

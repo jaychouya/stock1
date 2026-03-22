@@ -324,10 +324,10 @@ chmod +x ./start_agents.sh
 ```
 
 #### 2. 钉钉配置
-1. 在钉钉群创建自定义机器人
-2. 设置机器人名称：`多Agent炒股助手`
-3. 配置安全设置（关键词、签名等）
-4. 获取Webhook地址和Secret
+1. 如果只需要系统主动推送消息，可在钉钉群创建`自定义机器人`
+2. 如果需要机器人读取并回复你发送的指令，必须创建`应用机器人`或`AI助理`
+3. 将消息回调地址配置到服务端接口：`/dingtalk`
+4. 群自定义机器人仅支持发送消息，不支持接收消息
 5. 更新`config/dingtalk.json`配置文件
 
 #### 3. 系统启动
@@ -385,7 +385,7 @@ ps aux | grep -E "(data_agent|technical_agent|monitor_agent)"
 - **原因**: 关键词不匹配或签名错误
 - **解决**:
   ```bash
-
+  
   # 检查关键词设置
   # 消息必须包含钉钉机器人设置的关键词
   ```
@@ -396,7 +396,7 @@ ps aux | grep -E "(data_agent|technical_agent|monitor_agent)"
   ```bash
   # 查看日志
   tail -f ./logs/*.log
-
+  
   # 重启系统
   ./start_agents.sh restart
   ```
@@ -407,7 +407,7 @@ ps aux | grep -E "(data_agent|technical_agent|monitor_agent)"
   ```bash
   # 检查数据Agent状态
   ps aux | grep data_agent
-
+  
   # 手动测试数据采集
   python ./agents/data_agent.py
   ```
@@ -534,55 +534,3 @@ python ./agents/technical_agent.py
 4. 回测验证效果
 
 ---
-
-## 👥 贡献指南
-
-### 代码规范
-- 使用Python 3.8+语法
-- 遵循PEP 8编码规范
-- 添加必要的注释和文档
-- 编写单元测试
-
-### 提交流程
-1. Fork项目仓库
-2. 创建功能分支
-3. 提交代码变更
-4. 创建Pull Request
-5. 等待代码审查
-
-### 测试要求
-- 新功能必须包含测试用例
-- 确保钉钉集成测试通过
-- 验证Agent协同工作正常
-- 检查性能影响
-
----
-
-## 📄 许可证
-
-本项目采用**专有许可证**，仅限授权用户使用。
-
-### 使用限制
-1. 禁止商业用途
-2. 禁止代码分发
-3. 禁止反向工程
-4. 遵守相关法律法规
-
-### 免责声明
-本系统仅为投资辅助工具，不构成投资建议。股市有风险，投资需谨慎。用户应自行承担投资风险，系统开发者不对任何投资损失负责。
-
----
-
-## 📞 支持与联系
-
-### 问题反馈
-- **GitHub Issues**: 提交技术问题
-- **钉钉群**: 实时技术支持
-
-### 文档资源
-- [系统架构设计](agents/dingtalk_integration.md)
-- [系统状态报告](system_status_report.md)
-- [钉钉集成指南](config/readme.md)
-
-**最后更新**: 2026-03-13
-**版本**: v1.1.2 (简化买入逻辑版)
